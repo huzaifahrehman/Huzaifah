@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Pro Hacker Simulation — Nice Try</title>
+<style>
+  :root {
+    --green: #00ff88;
+    --black: #000;
+    --panel: #001100;
+    --accent: #00cc66;
+    --muted: #003300;
+  }
+  html,body{height:100%;margin:0;background:linear-gradient(180deg,#000 0%, #020202 100%);color:var(--green);font-family: "Courier New", monospace;}
+  .wrap{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;}
+  .terminal {
+    width:100%;
+    max-width:980px;
+    background:linear-gradient(180deg, rgba(0,0,0,0.9), rgba(0,10,0,0.6));
+    border:2px solid rgba(0,255,136,0.12);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.7);
+    padding:18px;
+    border-radius:8px;
+    position:relative;
+    overflow:hidden;
+  }
+  .topbar {display:flex;gap:8px;margin-bottom:10px;}
+  .dot{width:12px;height:12px;border-radius:50%;background:#ff5f56;box-shadow:0 0 8px rgba(255,95,86,0.15) inset;}
+  .dot.yellow{background:#ffbd2e;} .dot.green{background:#27c93f;}
+  .screen{min-height:260px;max-height:520px;overflow:auto;padding:10px;background:linear-gradient(180deg, rgba(0,10,0,0.02), rgba(0,0,0,0.02));border-radius:6px;border:1px solid rgba(0,255,136,0.04);white-space:pre-wrap;font-size:15px;line-height:1.4;}
+  .cursor{display:inline-block;animation:blink 1s steps(2,start) infinite;margin-left:6px;}
+  @keyframes blink{50%{opacity:0}}
+  .controls{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;}
+  input[type="text"], input[type="password"]{background:transparent;border:1px solid rgba(0,255,136,0.12);color:var(--green);padding:8px 10px;border-radius:4px;font-family:inherit;font-size:14px;min-width:260px;}
+  button{background:transparent;border:1px solid rgba(0,255,136,0.14);color:var(--green);padding:8px 12px;border-radius:6px;cursor:pointer;}
+  .small{font-size:12px;color:rgba(0,255,136,0.6)}
+  .glitch{position:absolute;inset:0;pointer-events:none;mix-blend-mode:screen;opacity:0.06;background:
+    repeating-linear-gradient(180deg, rgba(0,255,136,0.02) 0 2px, transparent 2px 4px);}
+  .scan {font-size:13px;color:var(--accent); margin-bottom:8px;}
+  .hidden {display:none;}
+  .flag {color:#9ef; font-weight:bold}
+  .success {color:#aaffcc; font-weight:bold}
+  .danger {color:#ff9f9f}
+  .download-btn{display:inline-block;margin-top:8px;padding:8px 10px;border-radius:6px;border:1px solid rgba(0,255,136,0.18);}
+  footer{margin-top:12px;font-size:12px;color:rgba(0,255,136,0.4)}
+  /* Glitch animations */
+  .glitch-lines {position:absolute;inset:0;opacity:0.06;background:
+    linear-gradient(0deg, rgba(0,255,136,0.02) 0 1px, transparent 1px 2px);
+    transform:translateZ(0);mix-blend-mode:overlay}
+  /* mobile tweaks */
+  @media (max-width:600px){ .screen{font-size:13px;min-height:200px} input[type="text"]{min-width:190px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="terminal" id="terminal">
+    <div class="topbar"><span class="dot"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+    <div class="scan" id="bootLine">Initializing...</div>
+    <div class="screen" id="screen">
+      <!-- Live terminal text -->
+    </div>
+    <div class="glitch"></div>
+    <div class="glitch-lines"></div>
+    <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <div id="login-area">
+        <input id="password" type="password" placeholder="Enter password..." autocomplete="off" />
+        <button id="enterBtn">Enter</button>
+      </div>
+      <div id="inline-controls" class="hidden">
+        <input id="chatInput" type="text" placeholder="Type commands (help)" autocomplete="off" />
+        <button id="sendBtn">Send</button>
+        <button id="clearBtn">Clear</button>
+      </div>
+    </div>
+    <div style="margin-top:8px">
+      <span class="small">Tip: Interrupt boot with any key.</span>
+    </div>
+  </div>
+
+  <footer>Pro Hacker Simulation — CTF Demo • Redirects → your portfolio when finished</footer>
+</div>
+
+<script>
+/* ---------------------------
+  Configuration - change these
+----------------------------*/
+const PORTFOLIO_URL = "https://sites.google.com/view/huzaifah-rehman/home";
+const IMAGE_URL = "https://photos.app.goo.gl/x7kR1Ed57X6CFv4j7";
+
+/* Flags (these can be changed if you recompute the final hash below) */
+const FLAG1 = "FLAG{boot_success}";
+const FLAG2 = "FLAG{ascii_huzaifah}";
+const FLAG3 = "FLAG{b64_openSesame}";
+
+/* Final SHA-256 hash of the concatenated flags (FLAG1+FLAG2+FLAG3) */
+const FINAL_TOKEN_HASH = "280d3f6ecf787533361cadb88954d160a50abcaec120810ef23d6fd1172ce245";
+/* ---------------------------
+  End config
+----------------------------*/
+
+/* Utility: append line to screen */
+const screen = document.getElementById('screen');
+function writeLine(txt, cls) {
+  const p = document.createElement('div');
+  p.textContent = txt;
+  if (cls) p.className = cls;
+  screen.appendChild(p);
+  screen.scrollTop = screen.scrollHeight;
+}
+
+/* Boot animation (fake) */
+const bootSteps = [
+  "POST: CPU OK",
+  "POST: RAM OK",
+  "POST: STORAGE OK",
+  "BOOT: Loading kernel...",
+  "BOOT: Initializing subsystems...",
+  "SCAN: scanning ports [0-65535] ...",
+  "SCAN: firewall: active",
+  "SCAN: proxy: alive",
+  "SCAN: telemetry: none",
+  "INIT: starting secure-shell...",
+  "INIT: sandboxing AI module...",
+  "AI Module: standby",
+  "SYSTEM: ready",
+];
+
+let bootInterrupted = false;
+let bootIndex = 0;
+const bootLine = document.getElementById('bootLine');
+
+function runBoot() {
+  bootLine.textContent = "Boot sequence started. Press any key to interrupt.";
+  const iv = setInterval(() => {
+    if (bootInterrupted || bootIndex >= bootSteps.length) {
+      clearInterval(iv);
+      if (!bootInterrupted) {
+        writeLine("> SYSTEM: Boot completed. Redirecting...", "small");
+        setTimeout(()=>{ window.location.href = PORTFOLIO_URL; }, 2500);
+      } else {
+        writeLine("> SYSTEM: Boot interrupted. Awaiting authorization...", "small");
+        postBootPrompt();
+      }
+      return;
+    }
+    writeLine("> " + bootSteps[bootIndex++]);
+  }, 500);
+}
+
+function postBootPrompt() {
+  bootLine.textContent = "Type anything to continue to the authorization screen.";
+  // show password input
+  document.getElementById('login-area').style.display = 'inline-flex';
+  document.getElementById('password').focus();
+}
+
+/* Interrupt boot on any keypress */
+window.addEventListener('keydown', (e) => {
+  if (!bootInterrupted) {
+    bootInterrupted = true;
+  }
+});
+
+/* Sound feedback (WebAudio) */
+function beep(freq=440, t=0.06) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = "sine";
+    o.frequency.value = freq;
+    g.gain.value = 0.03;
+    o.connect(g); g.connect(ctx.destination);
+    o.start();
+    setTimeout(()=>{ o.stop(); ctx.close(); }, t*1000);
+  } catch(e){}
+}
+
+/* Password handling */
+const passwordInput = document.getElementById('password');
+const enterBtn = document.getElementById('enterBtn');
+const inlineControls = document.getElementById('inline-controls');
+
+function showChatArea() {
+  document.getElementById('login-area').classList.add('hidden');
+  inlineControls.classList.remove('hidden');
+  document.getElementById('chatInput').focus();
+  writeLine("> AI Hacker Bot: Ready for your commands.");
+}
+
+/* Allowed password to proceed to chat — keeping original "openSesame" */
+enterBtn.addEventListener('click', handlePassword);
+passwordInput.addEventListener('keydown', (e)=>{ if (e.key==='Enter') handlePassword(); });
+
+function handlePassword() {
+  const val = passwordInput.value.trim();
+  if (!val) { writeLine("> AUTH: Access denied. Password cannot be empty.", "danger"); beep(220); return; }
+  if (val === "openSesame") {
+    writeLine("> AUTH: Access granted. Welcome, Agent.", "success"); beep(880,0.08);
+    setTimeout(showChatArea, 600);
+  } else {
+    writeLine("> AUTH: Access denied. Wrong password, normie.", "danger");
+    setTimeout(()=> writeLine("> Hint: check the page source for clues..."), 1200);
+    passwordInput.value = "";
+  }
+}
+
+/* Chat logic */
+const chatInput = document.getElementById('chatInput');
+const sendBtn = document.getElementById('sendBtn');
+const clearBtn = document.getElementById('clearBtn');
+
+const responses = {
+  "help": `Available commands:
+ - help : Show this list
+ - who are you : Learn about me
+ - hello : Greetings
+ - bye : End and redirect
+ - hack : Try hacking me (you'll fail)
+ - status : Check system status
+ - encrypt : Encrypt some data
+ - decrypt : Decrypt some data
+ - trace : Trace a packet
+ - firewall : Firewall status
+ - secret : Reveal a hidden flag
+ - flags : show collected flags
+ - submit <token> : submit final concatenated flags token
+\n(There are hidden easter eggs — try ascii / base64 strings!)`,
+  "who are you": "Just a friendly AI hacker, a simulation of one. I test your curiosity.",
+  "hello": "Greetings, human. State your business.",
+  "bye": "Logging off. Redirecting to portfolio...",
+  "hack": "Access denied. Try harder, script kiddie.",
+  "status": "All systems nominal. No breaches detected... yet.",
+  "encrypt": "Encryption engaged. (client-side demo only)",
+  "decrypt": "Decryption complete. Nothing interesting.",
+  "trace": "Tracing route... hop 1: firewall, hop 2: proxy, hop 3: unknown.",
+  "firewall": "Firewall active. Unauthorized access attempts blocked.",
+  "": "Say something, or stay silent forever.",
+  "secret": `Congrats. You found FLAG-1: ${FLAG1}`
+};
+
+/* store collected flags */
+let collected = new Set();
+
+function addToCollected(flag) {
+  if (!collected.has(flag)) {
+    collected.add(flag);
+    writeLine(`> FLAG FOUND: ${flag}`, "flag");
+    beep(1200,0.06);
+  } else {
+    writeLine("> You already collected that flag.");
+  }
+}
+
+function handleChatCommand(raw) {
+  const text = raw.trim();
+  if (!text) return;
+  writeLine(`> You: ${text}`);
+  const lower = text.toLowerCase();
+
+  // direct mapping
+  if (responses[lower]) {
+    writeLine(`> AI Hacker Bot: ${responses[lower]}`);
+    if (lower === "secret") {
+      addToCollected(FLAG1);
+    }
+    if (lower === "bye") {
+      setTimeout(()=>{ window.location.href = PORTFOLIO_URL; }, 2000);
+    }
+    return;
+  }
+
+  // If text exactly equals the ASCII-coded password for 'huzaifah'
+  if (text === "1041171229710510297104") {
+    writeLine("> AI Hacker Bot: ASCII password accepted. Here's FLAG-2.");
+    addToCollected(FLAG2);
+    return;
+  }
+
+  // If text exactly equals base64 for 'openSesame'
+  if (text === "b3BlblNlc2FtZQ==") {
+    writeLine("> AI Hacker Bot: Base64 token accepted. Here's FLAG-3.");
+    addToCollected(FLAG3);
+    return;
+  }
+
+  // show flags
+  if (lower === "flags") {
+    if (collected.size === 0) writeLine("> No flags collected yet.");
+    else {
+      writeLine("> Collected flags:");
+      collected.forEach(f => writeLine(" - " + f, "flag"));
+    }
+    return;
+  }
+
+  // submit command: "submit <token>"
+  if (lower.startsWith("submit ")) {
+    const token = raw.slice(7).trim(); // keep original case
+    if (!token) { writeLine("> SUBMIT: no token provided."); return; }
+
+    writeLine("> SUBMIT: verifying token...");
+    verifyTokenSHA256(token).then(valid => {
+      if (valid) {
+        writeLine("> SUBMIT: token valid. Revealing secret download link...");
+        revealImageLink();
+      } else {
+        writeLine("> SUBMIT: token invalid.");
+        beep(200, 0.1);
+      }
+    }).catch(err => {
+      console.error(err);
+      writeLine("> SUBMIT: error during verification.");
+    });
+    return;
+  }
+
+  // unknown
+  writeLine("> AI Hacker Bot: Command not recognized. Try 'help'.");
+}
+
+/* SHA-256 verification (client-side) */
+async function sha256Hex(msg) {
+  const enc = new TextEncoder();
+  const data = enc.encode(msg);
+  const hash = await crypto.subtle.digest('SHA-256', data);
+  const h = Array.from(new Uint8Array(hash)).map(b=>b.toString(16).padStart(2,'0')).join('');
+  return h;
+}
+
+async function verifyTokenSHA256(token) {
+  const digest = await sha256Hex(token);
+  return digest === FINAL_TOKEN_HASH;
+}
+
+/* Reveal the image link and provide download option */
+function revealImageLink() {
+  writeLine(`> Hidden file unlocked: ${IMAGE_URL}`, "success");
+  // add a clickable download link in the DOM
+  const a = document.createElement('a');
+  a.href = IMAGE_URL;
+  a.textContent = "Download Hidden Image";
+  a.className = "download-btn";
+  a.target = "_blank";
+  screen.appendChild(a);
+  screen.scrollTop = screen.scrollHeight;
+  // final redirect to portfolio after delay
+  setTimeout(()=> {
+    writeLine("> Mission complete. Redirecting to portfolio...", "small");
+    setTimeout(()=> { window.location.href = PORTFOLIO_URL; }, 3500);
+  }, 8000);
+}
+
+/* wire chat inputs */
+sendBtn.addEventListener('click', ()=> { handleChatCommand(chatInput.value); chatInput.value=''; chatInput.focus(); });
+clearBtn.addEventListener('click', ()=> { screen.innerHTML=''; writeLine("> Screen cleared."); });
+chatInput.addEventListener('keydown', (e)=> { if (e.key === 'Enter') { handleChatCommand(chatInput.value); chatInput.value=''; } });
+
+/* small easter egg: typing 'whoami' in password field reveals a hint */
+passwordInput.addEventListener('input', (e)=>{
+  const v = e.target.value.trim();
+  if (v.toLowerCase()==="whoami") {
+    writeLine("> EASTER: Try checking page source for base64...", "small");
+  }
+});
+
+/* Start the boot */
+runBoot();
+
+/* show initial hint in page source (just a note, base64 appears as comment) */
+writeLine("> Hint: There's a base64 string in the page source if you look closely.", "small");
+
+/* Preload a gentle glitch effect interval to make it lively */
+setInterval(()=> {
+  const g = document.querySelector('.glitch');
+  g.style.opacity = (Math.random()*0.08 + 0.02).toFixed(2);
+}, 400);
+
+/* initial beep */
+setTimeout(()=>beep(660,0.06), 100);
+</script>
+
+<!-- Hidden base64 hint in source (intended): openSesame -> b3BlblNlc2FtZQ== -->
+<!-- b3BlblNlc2FtZQ== -->
+</body>
+</html>
